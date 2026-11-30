@@ -15,7 +15,7 @@
 | Metodologia | Scrum (exigida pelo TEMPLATE) |
 | Integrantes | Carlos Eduardo Barros · Gabriel Arcangelo de Oliveira · Gustavo Rios Pereira · Jair Roger Pereira da Silva · Vitor Corrêa Silva Fantineli |
 | Papéis Scrum (PO, SM, Developers) | \[A DEFINIR PELA EQUIPE\] |
-| Quantidade e duração das Sprints | \[A DEFINIR PELA EQUIPE\] — o TEMPLATE usa "oito Sprints de duas semanas" apenas como exemplo |
+| Quantidade e duração das Sprints | 8 Sprints de 1 semana cada (oito semanas de desenvolvimento) |
 | Stack tecnológica | PHP 8 sem framework, MySQL/MariaDB (XAMPP), HTML e CSS — ver seção 10 |
 
 ---
@@ -235,7 +235,8 @@ Regras:
 | Linguagem / framework back-end | PHP 8.1+ sem framework (PDO MySQL, mbstring) |
 | Front-end | HTML e CSS responsivos (`css/style.css`, `css/gestao.css`) |
 | Banco de dados relacional | MySQL 8 ou MariaDB 10.6+ (`banco.sql`) |
-| Controle de versão / repositório | Git e GitHub (github.com/jairudayodev/Eventeen) |
+| Controle de versão / repositório | Git e GitHub (github.com/jaidesu/Eventeen) |
+| Produção | https://eventeen.com.br (hospedagem InfinityFree, mantida pela equipe) |
 | Quadro de acompanhamento | \[A DEFINIR PELA EQUIPE\] |
 | Ferramenta de prototipação | \[A DEFINIR PELA EQUIPE\] (TEMPLATE cita Figma como exemplo) |
 | Ambiente de implantação | \[A DEFINIR PELA EQUIPE\] |
