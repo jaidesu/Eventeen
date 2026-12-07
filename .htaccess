@@ -25,7 +25,7 @@ ErrorDocument 504 /erro.php
 # Arquivos e pastas internos não são servidos pela web (resposta 403).
 <IfModule mod_alias.c>
     RedirectMatch 403 (?i)/(includes|tests|docs|storage|\.git|\.vscode|\.claude)(/|$)
-    RedirectMatch 403 (?i)/(banco\.sql|config\.local\.php|config\.exemplo\.php|README\.md|\.gitignore)$
+    RedirectMatch 403 (?i)/(banco(-demo)?\.sql|config\.local\.php|config\.exemplo\.php|README\.md|\.gitignore)$
 </IfModule>
 
 # ---------------------------------------------------------------------------

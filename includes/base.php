@@ -24,7 +24,8 @@ function appConfig(?string $chave = null): mixed
             'forcar_https' => false,
             'pasta_dados' => dirname(__DIR__) . '/storage',
             'fuso_horario' => 'America/Sao_Paulo',
-            // Código exigido no cadastro público de organizadores. Em produção, troque-o em config.local.php.
+            // Código exigido no cadastro público de organizadores. Este valor é público e
+            // não é aceito em produção: defina outro em config.local.php.
             'codigo_organizador' => 'FTC_OUR_26',
             // E-mail publicado nos Termos de Uso e na Política de Privacidade para dúvidas e pedidos sobre dados.
             'email_contato' => '',

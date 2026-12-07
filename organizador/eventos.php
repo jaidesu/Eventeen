@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../includes/gestao.php';
+require_once __DIR__ . '/../includes/eventos.php';
 $usuario = requireRole('organizador');
 
 $mensagem = null;
@@ -19,46 +20,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $erro = true;
     } else {
         try {
-            $pdo->beginTransaction();
-            $consulta = $pdo->prepare(
-                'SELECT e.id, e.status
-                 FROM eventos e
-                 WHERE e.id = :evento_id
-                   AND ' . organizadorEscopoEventoSql('e.id') . '
-                 FOR UPDATE'
-            );
-            $consulta->execute([
-                'evento_id' => $eventoId,
-                'usuario_id' => (int) $usuario['id'],
-            ]);
-            $evento = $consulta->fetch();
-            if (!$evento) {
-                throw new DomainException('Evento não encontrado ou você não tem permissão para alterá-lo.');
+            $eventoAlterado = alterarSituacaoEvento($pdo, (int) $usuario['id'], $eventoId, $acao);
+            if ($acao === 'cancelar') {
+                $_SESSION['aviso_eventos'] = mensagemEventoCancelado(
+                    $eventoAlterado,
+                    notificarEventoCancelado($pdo, $eventoAlterado)
+                );
             }
-            if (!in_array($evento['status'], ['rascunho', 'publicado'], true)) {
-                throw new DomainException('Este evento já foi cancelado ou encerrado.');
-            }
-            if ($acao === 'encerrar' && $evento['status'] !== 'publicado') {
-                throw new DomainException('Somente eventos publicados podem ser encerrados.');
-            }
-
-            $novoStatus = $acao === 'cancelar' ? 'cancelado' : 'encerrado';
-            $atualizar = $pdo->prepare('UPDATE eventos SET status = :status WHERE id = :evento_id');
-            $atualizar->execute(['status' => $novoStatus, 'evento_id' => $eventoId]);
-            $pdo->commit();
             header('Location: eventos.php?resultado=' . $acao);
             exit;
         } catch (DomainException $exception) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
             $mensagem = $exception->getMessage();
             $erro = true;
-        } catch (Throwable $exception) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $exception;
         }
     }
 }
@@ -99,6 +72,10 @@ $mensagensResultado = [
     'encerrar' => 'Evento encerrado. Inscrições e demais registros foram preservados.',
 ];
 $resultado = $_GET['resultado'] ?? '';
+if ($mensagem === null && isset($_SESSION['aviso_eventos'])) {
+    $mensagem = (string) $_SESSION['aviso_eventos'];
+}
+unset($_SESSION['aviso_eventos']);
 if ($mensagem === null && is_string($resultado) && isset($mensagensResultado[$resultado])) {
     $mensagem = $mensagensResultado[$resultado];
 }
@@ -161,7 +138,7 @@ renderManagementStart(
                                         <button class="management-button management-button--secondary" type="submit">Encerrar</button>
                                     </form>
                                 <?php endif; ?>
-                                <form method="post" action="eventos.php" onsubmit="return confirm('Cancelar este evento? Inscrições e histórico serão preservados.');">
+                                <form method="post" action="eventos.php" onsubmit="return confirm('Cancelar este evento? Essa ação não pode ser desfeita.<?= $inscritos > 0 ? ' Os inscritos serão avisados por e-mail.' : '' ?> Inscrições e histórico serão preservados.');">
                                     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                                     <input type="hidden" name="evento_id" value="<?= (int) $evento['id'] ?>">
                                     <input type="hidden" name="acao" value="cancelar">

@@ -66,6 +66,7 @@ function buscarUsuario(PDO $pdo, int $usuarioId): ?array
  * Atualiza dados e perfil de um usuário (RF03).
  * Regras: e-mail e matrícula únicos; o último administrador não pode ser rebaixado;
  * o único responsável por um evento ativo pode virar administrador, mas não participante.
+ * Certificados emitidos guardam o nome da emissão; $corrigirCertificados leva a eles o nome informado.
  */
 function atualizarUsuarioAdministracao(
     PDO $pdo,
@@ -73,7 +74,8 @@ function atualizarUsuarioAdministracao(
     string $nome,
     string $email,
     string $matricula,
-    string $perfil
+    string $perfil,
+    bool $corrigirCertificados = false
 ): void {
     $nome = trim($nome);
     $email = trim($email);
@@ -149,6 +151,11 @@ function atualizarUsuarioAdministracao(
                 throw new DomainException('Este e-mail ou matrícula já está em uso por outra conta.');
             }
             throw $exception;
+        }
+
+        if ($corrigirCertificados) {
+            $pdo->prepare('UPDATE certificados SET participante_nome = :nome WHERE usuario_id = :usuario_id')
+                ->execute(['nome' => $nome, 'usuario_id' => $usuarioId]);
         }
 
         $pdo->commit();

@@ -30,8 +30,8 @@ $secoes = [
                 pelo organizador (valor, forma e data).</td></tr>
                 <tr><td>Organização de eventos</td><td>Dados de palestrantes (nome, e-mail e minicurrículo) e de parceiros
                 e patrocinadores (nome, e-mail e telefone) cadastrados pelos organizadores.</td></tr>
-                <tr><td>Segurança do acesso</td><td>E-mail e endereço IP de tentativas de login e de pedidos de
-                recuperação de senha; código de redefinição de senha (guardado como <em>hash</em>).</td></tr>
+                <tr><td>Segurança do acesso</td><td>E-mail e endereço IP de tentativas de login, de pedidos de
+                recuperação de senha e de códigos de organizador incorretos no cadastro; código de redefinição de senha (guardado como <em>hash</em>).</td></tr>
                 <tr><td>Funcionamento técnico</td><td>Cookie de sessão e registros técnicos de erro do servidor.</td></tr>
             </tbody>
         </table>
@@ -42,7 +42,8 @@ $secoes = [
             <li><strong>Criar e manter sua conta</strong> e permitir o acesso às funções do seu perfil.</li>
             <li><strong>Realizar os eventos:</strong> controlar vagas e inscrições, registrar presença, emitir e validar
             certificados e gerar relatórios para os organizadores.</li>
-            <li><strong>Enviar e-mails do sistema</strong>, como confirmação de inscrição e recuperação de senha. Não
+            <li><strong>Enviar e-mails do sistema</strong>, como confirmação de inscrição, aviso de evento cancelado e
+            recuperação de senha. Não
             enviamos propaganda.</li>
             <li><strong>Proteger o sistema</strong> contra acessos indevidos (limite de tentativas de login) e corrigir
             erros.</li>
@@ -108,7 +109,8 @@ $secoes = [
             <li>pedir a exclusão da conta e apresentar reclamação à ANPD.</li>
         </ul>
         <p>Você mesmo pode atualizar nome, e-mail, matrícula e senha em <strong>Minha conta</strong> e cancelar inscrições
-        em <strong>Minhas inscrições</strong>. Para os demais pedidos, entre em contato {$contato}. Responderemos no prazo
+        em <strong>Minhas inscrições</strong>. Os certificados já emitidos mantêm o nome que constava na emissão; para
+        corrigi-los e para os demais pedidos, entre em contato {$contato}. Responderemos no prazo
         previsto na LGPD.</p>
         HTML],
     ['alteracoes', 'Alterações desta política', <<<HTML

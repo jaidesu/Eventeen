@@ -17,7 +17,8 @@ $consulta = $pdo->prepare(
     "SELECT COUNT(DISTINCT pa.evento_id)
      FROM presencas_atividades pa
      JOIN inscricoes i ON i.usuario_id = pa.usuario_id AND i.evento_id = pa.evento_id
-     WHERE pa.usuario_id = :usuario_id AND i.status = 'ativa'"
+     JOIN eventos e ON e.id = pa.evento_id
+     WHERE pa.usuario_id = :usuario_id AND i.status = 'ativa' AND e.status IN ('publicado', 'encerrado')"
 );
 $consulta->execute(['usuario_id' => $userId]);
 $participacoes = (int) $consulta->fetchColumn();

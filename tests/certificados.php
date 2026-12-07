@@ -4,6 +4,7 @@ require __DIR__ . '/../config.php';
 require __DIR__ . '/../includes/presencas.php';
 require __DIR__ . '/../includes/certificados.php';
 require __DIR__ . '/../includes/relatorios.php';
+require __DIR__ . '/../includes/usuarios.php';
 
 $usuarios = [];
 $eventoId = null;
@@ -131,6 +132,38 @@ try {
 
     $historico = historicoAtividadesParticipante($pdo, $usuarios['presente']);
     $assert(count($historico) === 1 && $historico[0]['codigo_validacao'] === $codigo, 'O histórico não exibiu o certificado emitido.');
+
+    // O certificado emitido não muda quando a conta, a atividade ou o evento são editados.
+    $pdo->prepare("UPDATE usuarios SET nome = 'Outra Pessoa' WHERE id = :id")->execute(['id' => $usuarios['presente']]);
+    $pdo->prepare("UPDATE atividades SET titulo = 'Título trocado', tipo = 'Palestra' WHERE id = :id")->execute(['id' => $atividadeConcluida]);
+    $pdo->prepare("UPDATE eventos SET titulo = 'Evento trocado', local = 'Outro local' WHERE id = :id")->execute(['id' => $eventoId]);
+    $assert(buscarCertificadoPorCodigo($pdo, $codigo) === $certificado, 'O conteúdo do certificado mudou depois de emitido.');
+
+    // A administração corrige o nome nos certificados somente quando pede isso explicitamente.
+    $emailPresente = "certificados-presente-{$nonce}@example.invalid";
+    atualizarUsuarioAdministracao($pdo, $usuarios['presente'], 'Participante Corrigido', $emailPresente, '', 'participante');
+    $assert(buscarCertificadoPorCodigo($pdo, $codigo)['participante_nome'] === 'Participante Presente', 'O nome do certificado mudou sem pedido da administração.');
+    atualizarUsuarioAdministracao($pdo, $usuarios['presente'], 'Participante Corrigido', $emailPresente, '', 'participante', true);
+    $assert(buscarCertificadoPorCodigo($pdo, $codigo)['participante_nome'] === 'Participante Corrigido', 'A correção do nome não chegou ao certificado.');
+
+    // Evento cancelado não emite novos certificados, mas preserva os já emitidos.
+    $inserirPresenca = $pdo->prepare('INSERT INTO presencas_atividades (atividade_id, evento_id, usuario_id) VALUES (:atividade_id, :evento_id, :usuario_id)');
+    $inserirPresenca->execute(['atividade_id' => $atividadeConcluida, 'evento_id' => $eventoId, 'usuario_id' => $usuarios['ausente']]);
+    $pdo->prepare("UPDATE eventos SET status = 'cancelado' WHERE id = :id")->execute(['id' => $eventoId]);
+    $esperarRejeicao(static fn () => emitirCertificadoAtividade($pdo, $usuarios['ausente'], $atividadeConcluida), 'não emite certificados');
+    $assert(emitirCertificadoAtividade($pdo, $usuarios['presente'], $atividadeConcluida) === $codigo, 'O certificado já emitido deveria continuar disponível.');
+    $assert(count(historicoAtividadesParticipante($pdo, $usuarios['presente'])) === 1, 'O certificado já emitido deveria continuar no histórico.');
+    $assert(historicoAtividadesParticipante($pdo, $usuarios['ausente']) === [], 'Uma atividade de evento cancelado, sem certificado, não deveria aparecer no histórico.');
+
+    // Nomes longos são reduzidos e, se preciso, divididos em duas linhas para caber na página.
+    foreach (['Ana Lima', str_repeat('Maria Aparecida ', 4), trim(str_repeat('Wanderley Magalhães ', 8)), str_repeat('W', 150)] as $nomeTeste) {
+        [$linhasNome, $tamanhoNome] = pdfNomeCertificado(mb_substr($nomeTeste, 0, 150, 'UTF-8'));
+        $assert(count($linhasNome) <= 2, 'O nome ocupou mais de duas linhas no certificado.');
+        foreach ($linhasNome as $linhaNome) {
+            $assert(pdfLarguraTexto($linhaNome, $tamanhoNome, true) <= 700, 'O nome ultrapassou a largura do certificado: ' . $linhaNome);
+        }
+    }
+    $assert(pdfNomeCertificado('Ana Lima') === [['Ana Lima'], 26.0], 'Nomes comuns deveriam manter o tamanho original.');
 
     if (getenv('EVENTEEN_SALVAR_PDF')) {
         file_put_contents((string) getenv('EVENTEEN_SALVAR_PDF'), $pdf);

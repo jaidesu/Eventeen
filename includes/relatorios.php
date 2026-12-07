@@ -17,6 +17,7 @@ function historicoEventosParticipante(PDO $pdo, int $usuarioId): array
          JOIN eventos e ON e.id = i.evento_id
          WHERE i.usuario_id = :usuario_id
            AND i.status = 'ativa'
+           AND e.status IN ('publicado', 'encerrado')
            AND e.data_fim < NOW()
          ORDER BY e.data_inicio DESC, e.id DESC"
     );
@@ -43,6 +44,7 @@ function historicoAtividadesParticipante(PDO $pdo, int $usuarioId): array
          WHERE pa.usuario_id = :usuario_id
            AND i.status = 'ativa'
            AND a.fim < NOW()
+           AND (e.status IN ('publicado', 'encerrado') OR c.id IS NOT NULL)
          ORDER BY a.inicio DESC, a.id DESC"
     );
     $consulta->execute(['usuario_id' => $usuarioId]);

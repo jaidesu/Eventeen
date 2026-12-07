@@ -18,7 +18,8 @@ return [
     'forcar_https' => true,
 
     // Código que libera o cadastro público de organizadores. Deixe '' para desativar esse cadastro
-    // (aí só o administrador concede o perfil de organizador).
+    // (aí só o administrador concede o perfil de organizador). Use um código longo e difícil de adivinhar:
+    // em produção, este valor de exemplo e o código padrão do ambiente local não são aceitos.
     'codigo_organizador' => 'troque-este-codigo',
 
     // E-mail de contato exibido nos Termos de Uso e na Política de Privacidade

@@ -10,17 +10,24 @@ $consulta = $pdo->prepare(
             (" . condicaoCancelamentoPermitido() . ") AS pode_cancelar
      FROM inscricoes i
      JOIN eventos e ON e.id = i.evento_id
-     LEFT JOIN pagamentos_inscricoes pg ON pg.inscricao_id = i.id
+     LEFT JOIN pagamentos_inscricoes pg
+       ON pg.id = (SELECT MAX(ultimo.id) FROM pagamentos_inscricoes ultimo WHERE ultimo.inscricao_id = i.id)
      WHERE i.usuario_id = :usuario_id AND i.status = 'ativa' AND e.data_fim >= NOW()
      ORDER BY e.data_inicio"
 );
 $consulta->execute(['usuario_id' => (int) $usuario['id']]);
 $inscricoes = $consulta->fetchAll();
-$ativas = count($inscricoes);
+$ativas = count(array_filter($inscricoes, static fn (array $item): bool => $item['status'] === 'publicado'));
+// Eventos que não estão mais publicados continuam visíveis para quem se inscreveu, com a situação atual.
+$situacoesEvento = [
+    'cancelado' => ['Evento cancelado', 'A organização cancelou este evento. Você não precisa cancelar a inscrição.'],
+    'encerrado' => ['Evento encerrado', 'A organização encerrou este evento.'],
+    'rascunho' => ['Evento em revisão', 'A organização está revisando este evento.'],
+];
 $confirmacao = ($_GET['inscricao'] ?? '') === 'confirmada' ? 'Sua inscrição foi confirmada com sucesso.' : null;
 $cancelamento = match ($_GET['cancelamento'] ?? '') {
     'concluido' => 'Sua inscrição foi cancelada e a vaga foi liberada.',
-    'indisponivel' => 'O cancelamento só é permitido até 24 horas antes do início do evento e enquanto não houver presença registrada.',
+    'indisponivel' => 'O cancelamento só é permitido até 24 horas antes do início do evento, enquanto ele estiver ativo e não houver presença registrada.',
     default => null,
 };
 $rotulosPagamento = ['pendente' => 'Pagamento pendente', 'confirmado' => 'Pagamento confirmado', 'estornado' => 'Pagamento estornado'];
@@ -48,6 +55,7 @@ $rotulosPagamento = ['pendente' => 'Pagamento pendente', 'confirmado' => 'Pagame
                     <p class="app-empty">Você não tem inscrições ativas no momento. <a href="eventos.php">Explore os eventos</a>.</p>
                 <?php endif; ?>
                 <?php foreach ($inscricoes as $inscricao): ?>
+                    <?php $situacao = $situacoesEvento[$inscricao['status']] ?? null; ?>
                     <article class="app-event-card">
                         <div class="app-event-card__inner">
                             <div class="app-event-card__art" aria-hidden="true">🗓️</div>
@@ -58,16 +66,26 @@ $rotulosPagamento = ['pendente' => 'Pagamento pendente', 'confirmado' => 'Pagame
                                 <?php if ((float) $inscricao['valor_inscricao'] > 0): ?>
                                     <div class="app-event-card__details"><span>💳 <?= h(financeiroMoeda($inscricao['valor_inscricao'])) ?> · <?= h($rotulosPagamento[$inscricao['pagamento_status'] ?? ''] ?? 'Pagamento não registrado') ?></span></div>
                                 <?php endif; ?>
-                                <span class="app-event-card__status">✓ Confirmada</span>
+                                <?php if ($situacao !== null): ?>
+                                    <span class="app-event-card__status app-event-card__status--<?= $inscricao['status'] === 'cancelado' ? 'cancelado' : 'encerrado' ?>"><?= h($situacao[0]) ?></span>
+                                    <div class="app-event-card__details"><span><?= h($situacao[1]) ?></span></div>
+                                    <?php if ($inscricao['status'] === 'cancelado' && $inscricao['pagamento_status'] === 'confirmado'): ?>
+                                        <div class="app-event-card__details"><span>Fale com a organização sobre a devolução do valor pago.</span></div>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <span class="app-event-card__status">✓ Confirmada</span>
+                                <?php endif; ?>
                                 <?php if ((int) $inscricao['pode_cancelar'] === 1): ?>
                                     <div class="app-event-card__details"><span>Cancelamento permitido até <?= h(date('d/m/Y \à\s H\hi', strtotime($inscricao['data_inicio']) - 86400)) ?></span></div>
                                 <?php endif; ?>
                             </div>
                         </div>
-                        <a class="app-event-card__cta" href="detalhes-evento.php?id=<?= (int) $inscricao['id'] ?>">Ver evento e programação</a>
+                        <?php if ($inscricao['status'] !== 'rascunho'): ?>
+                            <a class="app-event-card__cta" href="detalhes-evento.php?id=<?= (int) $inscricao['id'] ?>">Ver evento e programação</a>
+                        <?php endif; ?>
                         <?php if ((int) $inscricao['pode_cancelar'] === 1): ?>
                             <a class="app-event-card__cta app-event-card__cta--secundario" href="cancelar-inscricao.php?id=<?= (int) $inscricao['inscricao_id'] ?>">Cancelar inscrição</a>
-                        <?php else: ?>
+                        <?php elseif ($situacao === null): ?>
                             <span class="app-event-card__cta app-event-card__cta--disabled" title="Cancelamento permitido até 24 horas antes do início e sem presença registrada.">Cancelamento encerrado</span>
                         <?php endif; ?>
                     </article>

@@ -216,6 +216,8 @@ renderManagementStart(
             $pendentes = $totalInscritos - $totalPresencas;
             $taxaPresenca = $totalInscritos > 0 ? (int) round($totalPresencas * 100 / $totalInscritos) . '%' : '0%';
             $atividadeConcluida = strtotime((string) $atividadeSelecionada['fim']) <= time();
+            $motivoPresenca = motivoPresencaIndisponivel((string) $eventoAtual['status'], (string) $atividadeSelecionada['inicio']);
+            $emiteCertificado = $atividadeConcluida && in_array($eventoAtual['status'], ['publicado', 'encerrado'], true);
             ?>
             <section class="management-kpis" aria-label="Resumo da atividade">
                 <?php managementKpi((string) $totalInscritos, 'Inscrições Confirmadas', '♙'); ?>
@@ -223,7 +225,10 @@ renderManagementStart(
                 <?php managementKpi((string) $pendentes, 'Aguardando confirmação', '◷'); ?>
                 <?php managementKpi($taxaPresenca, 'Taxa de presença', '◉'); ?>
             </section>
-            <?php if ($pendentes > 0): ?>
+            <?php if ($motivoPresenca !== null && $mensagem !== $motivoPresenca): ?>
+                <p class="management-notice" role="status"><?= h($motivoPresenca) ?></p>
+            <?php endif; ?>
+            <?php if ($pendentes > 0 && $motivoPresenca === null): ?>
                 <form id="presenca-lote" class="management-toolbar management-event-picker" method="post" action="presencas.php">
                     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                     <input type="hidden" name="evento_id" value="<?= $eventoId ?>">
@@ -244,7 +249,7 @@ renderManagementStart(
                         <?php foreach ($participantes as $participante): ?>
                             <tr data-busca="<?= h(mb_strtolower($participante['nome'] . ' ' . $participante['email'], 'UTF-8')) ?>">
                                 <td data-label="Selecionar">
-                                    <?php if ($participante['confirmado_em'] === null): ?>
+                                    <?php if ($participante['confirmado_em'] === null && $motivoPresenca === null): ?>
                                         <input type="checkbox" class="presenca-pendente" name="participantes[]" value="<?= (int) $participante['usuario_id'] ?>" form="presenca-lote" aria-label="Selecionar <?= h($participante['nome']) ?>">
                                     <?php else: ?>
                                         <span class="management-muted">—</span>
@@ -263,6 +268,9 @@ renderManagementStart(
                                 </td>
                                 <td data-label="Ação">
                                     <div class="management-actions">
+                                    <?php if ($participante['confirmado_em'] === null && $motivoPresenca !== null): ?>
+                                        <span class="management-muted">Presença indisponível</span>
+                                    <?php else: ?>
                                     <form method="post" action="presencas.php"<?= $participante['confirmado_em'] !== null ? ' data-confirmar="Remover a presença deste participante na atividade?"' : '' ?>>
                                         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                                         <input type="hidden" name="evento_id" value="<?= $eventoId ?>">
@@ -276,9 +284,10 @@ renderManagementStart(
                                             <button class="management-button management-button--secondary" type="submit">Remover presença</button>
                                         <?php endif; ?>
                                     </form>
+                                    <?php endif; ?>
                                     <?php if ($participante['confirmado_em'] !== null && $participante['codigo_validacao'] !== null): ?>
                                         <a class="management-button management-button--secondary" href="certificado.php?codigo=<?= h(rawurlencode((string) $participante['codigo_validacao'])) ?>" target="_blank" rel="noopener">Ver certificado</a>
-                                    <?php elseif ($participante['confirmado_em'] !== null && $atividadeConcluida): ?>
+                                    <?php elseif ($participante['confirmado_em'] !== null && $emiteCertificado): ?>
                                         <form method="post" action="certificado.php" target="_blank" data-confirmar="Emitir o certificado deste participante? Depois de emitido, a presença não poderá mais ser removida.">
                                             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                                             <input type="hidden" name="evento_id" value="<?= $eventoId ?>">

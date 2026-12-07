@@ -178,7 +178,7 @@ $rotulosPagamento = ['pendente' => 'Pendente', 'confirmado' => 'Confirmado', 'es
         <?php elseif (!$pagamentos): ?>
             <p class="management-muted">Nenhuma inscrição Confirmada neste evento.</p>
         <?php else: ?>
-            <p class="management-muted">Cada inscrição aceita um único pagamento. A confirmação exige a data do pagamento e o estorno pode ser registrado em até <?= PRAZO_ESTORNO_DIAS ?> dias após essa data. O sistema apenas registra as operações; não há cobrança on-line.</p>
+            <p class="management-muted">Cada inscrição aceita um pagamento por vez; depois de um estorno, é possível registrar outro. A confirmação exige a data do pagamento e <?= $eventoAtual['status'] === 'cancelado' ? 'o estorno não tem prazo, porque o evento foi cancelado.' : 'o estorno pode ser registrado em até ' . PRAZO_ESTORNO_DIAS . ' dias após essa data.' ?> O sistema apenas registra as operações; não há cobrança on-line.</p>
             <div class="management-table-wrap">
                 <table class="management-table">
                     <thead><tr><th>Participante</th><th>Pagamento</th><th>Status</th><th>Ação</th></tr></thead>
@@ -203,7 +203,7 @@ $rotulosPagamento = ['pendente' => 'Pendente', 'confirmado' => 'Confirmado', 'es
                                     <?php endif; ?>
                                 </td>
                                 <td data-label="Ação">
-                                    <?php if ($pagamento['pagamento_id'] === null && $pagamento['inscricao_status'] === 'ativa' && $valorInscricao > 0): ?>
+                                    <?php if ((int) $pagamento['pode_registrar'] === 1 && $valorInscricao > 0): ?>
                                         <form method="post" action="financeiro.php" class="management-actions">
                                             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                                             <input type="hidden" name="evento_id" value="<?= $eventoId ?>">
@@ -221,7 +221,7 @@ $rotulosPagamento = ['pendente' => 'Pendente', 'confirmado' => 'Confirmado', 'es
                                                 <option value="pendente">Pendente</option>
                                             </select>
                                             <input class="management-input" type="date" name="data_pagamento" value="<?= h(date('Y-m-d')) ?>" max="<?= h(date('Y-m-d')) ?>" aria-label="Data do pagamento">
-                                            <button class="management-button" type="submit">Registrar</button>
+                                            <button class="management-button" type="submit"><?= $pagamento['pagamento_id'] === null ? 'Registrar' : 'Registrar novo' ?></button>
                                         </form>
                                     <?php elseif (in_array($pagamento['pagamento_status'], ['pendente', 'confirmado'], true)): ?>
                                         <form method="post" action="financeiro.php" class="management-actions">

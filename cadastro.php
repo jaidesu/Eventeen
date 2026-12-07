@@ -10,7 +10,7 @@ if (!empty($_SESSION['usuario'])) {
 
 $erro = null;
 $perfil = 'participante';
-$codigoOrganizador = (string) ($_POST['codigo_organizador'] ?? '');
+$codigoOrganizador = is_string($_POST['codigo_organizador'] ?? null) ? $_POST['codigo_organizador'] : '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     validateCsrfToken();
     $nome = trim((string) ($_POST['nome'] ?? ''));
@@ -30,8 +30,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $erro = $erroSenha;
     } elseif (!isset($_POST['termos'])) {
         $erro = 'É necessário concordar com os Termos de Uso e a Política de Privacidade.';
-    } elseif ($perfil === 'organizador' && !codigoOrganizadorValido($codigoOrganizador)) {
-        $erro = 'O código de organizador é inválido.';
+    } elseif ($perfil === 'organizador' && ($erroCodigo = erroCodigoOrganizador($pdo, $codigoOrganizador, $email, ipCliente())) !== null) {
+        $erro = $erroCodigo;
     } else {
         try {
             $senhaHash = password_hash($senha, PASSWORD_DEFAULT);

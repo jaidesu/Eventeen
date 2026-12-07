@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 /*
- * Envio de e-mails transacionais (recuperação de senha e confirmação de inscrição).
+ * Envio de e-mails transacionais (recuperação de senha, confirmação de inscrição e
+ * cancelamento de evento).
  *
  * Transportes, definidos em config.local.php ('email' => ['transporte' => ...]):
  * - 'arquivo'    (padrão): grava cada mensagem em storage/emails como .eml (desenvolvimento);
@@ -13,12 +14,46 @@ declare(strict_types=1);
  * Uma falha de envio é registrada no log e não interrompe a operação principal.
  */
 
+/** Destinatários por mensagem nos avisos coletivos (os servidores limitam essa quantidade). */
+const EMAIL_DESTINATARIOS_POR_MENSAGEM = 50;
+
 function enviarEmail(string $para, string $assunto, string $texto): bool
 {
+    return despacharEmail([$para], $assunto, $texto, false) === 1;
+}
+
+/**
+ * Envia o mesmo aviso a várias pessoas, em grupos e com os destinatários ocultos entre si.
+ * Devolve quantos destinatários foram aceitos (0 quando o envio está desativado).
+ */
+function enviarEmailColetivo(array $destinatarios, string $assunto, string $texto): int
+{
+    if (appConfig('email')['transporte'] === 'desativado') {
+        return 0;
+    }
+    $enviados = 0;
+    foreach (array_chunk(array_values(array_unique($destinatarios)), EMAIL_DESTINATARIOS_POR_MENSAGEM) as $grupo) {
+        $aceitos = despacharEmail($grupo, $assunto, $texto, true);
+        if ($aceitos === 0) {
+            // Servidor fora do ar ou recusando tudo: não insiste nos demais grupos, para não prender a página.
+            break;
+        }
+        $enviados += $aceitos;
+    }
+
+    return $enviados;
+}
+
+/** Monta e entrega a mensagem pelo transporte configurado. Devolve quantos destinatários foram aceitos. */
+function despacharEmail(array $destinatarios, string $assunto, string $texto, bool $ocultos): int
+{
     $config = appConfig('email');
-    $para = str_replace(["\r", "\n"], '', trim($para));
-    if (!filter_var($para, FILTER_VALIDATE_EMAIL)) {
-        return false;
+    $para = array_values(array_filter(
+        array_map(static fn ($email): string => str_replace(["\r", "\n"], '', trim((string) $email)), $destinatarios),
+        static fn (string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+    ));
+    if ($para === []) {
+        return 0;
     }
 
     try {
@@ -26,7 +61,7 @@ function enviarEmail(string $para, string $assunto, string $texto): bool
         $cabecalhos = [
             'Date' => date(DATE_RFC2822),
             'From' => sprintf('%s <%s>', codificarCabecalhoEmail((string) $config['nome_remetente']), $remetente),
-            'To' => $para,
+            'To' => $ocultos ? 'undisclosed-recipients:;' : $para[0],
             'Subject' => codificarCabecalhoEmail($assunto),
             'Message-ID' => sprintf('<%s@%s>', bin2hex(random_bytes(12)), substr(strrchr($remetente, '@') ?: '@eventeen.local', 1)),
             'MIME-Version' => '1.0',
@@ -37,23 +72,28 @@ function enviarEmail(string $para, string $assunto, string $texto): bool
 
         switch ($config['transporte']) {
             case 'desativado':
-                return true;
+                return count($para);
             case 'arquivo':
+                if ($ocultos) {
+                    $cabecalhos['Bcc'] = implode(', ', $para);
+                }
                 $arquivo = appPastaDados('emails') . '/' . date('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.eml';
-                return file_put_contents($arquivo, montarCabecalhosEmail($cabecalhos) . "\r\n\r\n" . $corpo . "\r\n") !== false;
+                return file_put_contents($arquivo, montarCabecalhosEmail($cabecalhos) . "\r\n\r\n" . $corpo . "\r\n") !== false ? count($para) : 0;
             case 'mail':
                 $extras = $cabecalhos;
                 unset($extras['To'], $extras['Subject']);
-                return mail($para, $cabecalhos['Subject'], $corpo, montarCabecalhosEmail($extras));
+                if ($ocultos) {
+                    $extras['Bcc'] = implode(', ', $para);
+                }
+                return mail($ocultos ? $remetente : $para[0], $cabecalhos['Subject'], $corpo, montarCabecalhosEmail($extras)) ? count($para) : 0;
             case 'smtp':
-                enviarEmailSmtp((array) $config['smtp'], $remetente, $para, montarCabecalhosEmail($cabecalhos) . "\r\n\r\n" . $corpo);
-                return true;
+                return enviarEmailSmtp((array) $config['smtp'], $remetente, $para, montarCabecalhosEmail($cabecalhos) . "\r\n\r\n" . $corpo);
             default:
                 throw new RuntimeException('Transporte de e-mail desconhecido: ' . $config['transporte']);
         }
     } catch (Throwable $erro) {
-        error_log('Falha ao enviar e-mail para ' . $para . ': ' . $erro->getMessage());
-        return false;
+        error_log('Falha ao enviar e-mail para ' . ($ocultos ? count($para) . ' destinatário(s)' : $para[0]) . ': ' . $erro->getMessage());
+        return 0;
     }
 }
 
@@ -73,8 +113,11 @@ function montarCabecalhosEmail(array $cabecalhos): string
     return implode("\r\n", $linhas);
 }
 
-/** Cliente SMTP mínimo (EHLO, STARTTLS, AUTH LOGIN, MAIL, RCPT, DATA). */
-function enviarEmailSmtp(array $smtp, string $de, string $para, string $mensagem): void
+/**
+ * Cliente SMTP mínimo (EHLO, STARTTLS, AUTH LOGIN, MAIL, RCPT, DATA).
+ * Um endereço recusado não impede a entrega aos demais; devolve quantos foram aceitos.
+ */
+function enviarEmailSmtp(array $smtp, string $de, array $para, string $mensagem): int
 {
     $seguranca = (string) ($smtp['seguranca'] ?? 'tls');
     $tempoLimite = (int) ($smtp['tempo_limite'] ?? 15);
@@ -127,10 +170,25 @@ function enviarEmailSmtp(array $smtp, string $de, string $para, string $mensagem
             $comando(base64_encode((string) $smtp['senha']), [235], 'senha');
         }
         $comando('MAIL FROM:<' . $de . '>', [250]);
-        $comando('RCPT TO:<' . $para . '>', [250, 251]);
+        $aceitos = 0;
+        $recusa = '';
+        foreach ($para as $destinatario) {
+            fwrite($conexao, 'RCPT TO:<' . $destinatario . ">\r\n");
+            [$codigo, $resposta] = $ler();
+            if (in_array($codigo, [250, 251], true)) {
+                $aceitos++;
+            } else {
+                $recusa = $resposta;
+            }
+        }
+        if ($aceitos === 0) {
+            throw new RuntimeException('SMTP: nenhum destinatário aceito: ' . $recusa);
+        }
         $comando('DATA', [354]);
         $comando(preg_replace('/^\./m', '..', $mensagem) . "\r\n.", [250], 'mensagem');
         fwrite($conexao, "QUIT\r\n");
+
+        return $aceitos;
     } finally {
         fclose($conexao);
     }

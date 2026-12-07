@@ -125,6 +125,25 @@ try {
         'Atividade não encontrada neste evento'
     );
 
+    // A presença é liberada 60 minutos antes do início e não é registrada em evento cancelado ou em rascunho.
+    $mudarInicio = $pdo->prepare('UPDATE atividades SET inicio = :inicio, fim = :fim WHERE id = :id');
+    $mudarStatus = $pdo->prepare('UPDATE eventos SET status = :status WHERE id = :id');
+    $registrar = static fn () => registrarPresencaAtividade($pdo, $eventoId, $organizadorId, $atividadeId, $participanteId, true);
+    $mudarInicio->execute(['inicio' => date('Y-m-d H:i:s', strtotime('+90 minutes')), 'fim' => date('Y-m-d H:i:s', strtotime('+2 hours')), 'id' => $atividadeId]);
+    $esperarRejeicao($registrar, 'poderá ser registrada a partir de');
+    $mudarInicio->execute(['inicio' => date('Y-m-d H:i:s', strtotime('+50 minutes')), 'fim' => date('Y-m-d H:i:s', strtotime('+2 hours')), 'id' => $atividadeId]);
+    $registrar();
+    $consulta = $pdo->prepare('SELECT COUNT(*) FROM presencas_atividades WHERE atividade_id = :id');
+    $consulta->execute(['id' => $atividadeId]);
+    $assert((int) $consulta->fetchColumn() === 1, 'A presença deveria ser aceita a menos de 60 minutos do início.');
+    $mudarStatus->execute(['status' => 'cancelado', 'id' => $eventoId]);
+    $esperarRejeicao($registrar, 'foi cancelado');
+    registrarPresencaAtividade($pdo, $eventoId, $organizadorId, $atividadeId, $participanteId, false);
+    $consulta->execute(['id' => $atividadeId]);
+    $assert((int) $consulta->fetchColumn() === 0, 'A remoção deveria continuar permitida em evento cancelado.');
+    $mudarStatus->execute(['status' => 'rascunho', 'id' => $eventoId]);
+    $esperarRejeicao($registrar, 'Publique o evento');
+
     echo "OK: {$assertions} verificações de presença por atividade e histórico.\n";
 } finally {
     if ($eventoId !== null) {

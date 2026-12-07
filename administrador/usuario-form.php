@@ -15,6 +15,10 @@ if ($conta === null) {
     encerrarComErro(404, 'Usuário não encontrado.');
 }
 
+$consulta = $pdo->prepare('SELECT COUNT(*) FROM certificados WHERE usuario_id = :id');
+$consulta->execute(['id' => $contaId]);
+$certificadosEmitidos = (int) $consulta->fetchColumn();
+
 $mensagem = null;
 $valores = [
     'nome' => (string) $conta['nome'],
@@ -36,7 +40,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $valores['nome'],
             $valores['email'],
             $valores['matricula'],
-            $valores['perfil']
+            $valores['perfil'],
+            isset($_POST['corrigir_certificados'])
         );
         if ($contaId === (int) $usuario['id'] && $valores['perfil'] !== 'administrador') {
             // O próprio administrador deixou o perfil: segue para a área do novo perfil.
@@ -85,6 +90,12 @@ renderManagementStart($usuario, 'Gerenciar usuário', 'Atualize os dados da cont
             </select>
             <small class="management-muted">Organizadores gerenciam os eventos aos quais estão vinculados; administradores gerenciam usuários e permissões. O último administrador não pode ser revogado.</small>
         </div>
+        <?php if ($certificadosEmitidos > 0): ?>
+            <div class="management-field management-field--full">
+                <label class="management-check-all"><input type="checkbox" name="corrigir_certificados" value="1"<?= isset($_POST['corrigir_certificados']) ? ' checked' : '' ?>> Usar este nome também <?= $certificadosEmitidos === 1 ? 'no certificado já emitido' : 'nos ' . $certificadosEmitidos . ' certificados já emitidos' ?></label>
+                <small class="management-muted">Marque para corrigir um erro no nome. Sem marcar, os certificados mantêm o nome da emissão.</small>
+            </div>
+        <?php endif; ?>
     </div>
     <p class="management-muted">Conta criada em <?= h(date('d/m/Y H:i', strtotime((string) $conta['criado_em']))) ?>. A alteração de perfil vale a partir da próxima página acessada pelo usuário.</p>
     <div class="management-actions management-actions--spaced">

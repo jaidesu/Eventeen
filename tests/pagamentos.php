@@ -92,6 +92,47 @@ try {
         'futuro'
     );
 
+    // Depois do estorno, a inscrição aceita um novo pagamento e o anterior permanece no histórico.
+    $linhasDe = static fn (int $id): array => array_values(array_filter(
+        listarPagamentosInscricoesEvento($pdo, $eventoPago),
+        static fn (array $linha): bool => (int) $linha['inscricao_id'] === $id
+    ));
+    $assert(count($linhasDe($inscricao1)) === 1 && (int) $linhasDe($inscricao1)[0]['pode_registrar'] === 1, 'A inscrição estornada deveria aceitar novo pagamento.');
+    $assert((int) $linhasDe($inscricao2)[0]['pode_registrar'] === 0, 'Uma inscrição paga não deveria aceitar outro pagamento.');
+    $novoPagamento = registrarPagamentoInscricao($pdo, $org, $inscricao1, 5000, 'cartao', 'confirmado', $hoje);
+    $esperarRejeicao(static fn () => registrarPagamentoInscricao($pdo, $org, $inscricao1, 5000, 'pix', 'confirmado', $hoje), 'já possui um pagamento');
+    $assert(array_column($linhasDe($inscricao1), 'pagamento_status') === ['estornado', 'confirmado'], 'O histórico deveria mostrar o estorno e o novo pagamento.');
+    $assert(array_sum(array_column($linhasDe($inscricao1), 'pode_registrar')) === 0, 'Com um pagamento vigente, não deveria haver novo registro.');
+    $assert(resumoFinanceiroEvento($pdo, $eventoPago)['saldo_centavos'] === 10000, 'O novo pagamento não entrou no saldo.');
+    try {
+        $pdo->prepare(
+            "INSERT INTO pagamentos_inscricoes (inscricao_id, registrado_por, valor, forma_pagamento, status) VALUES (:inscricao_id, :registrado_por, 50, 'pix', 'pendente')"
+        )->execute(['inscricao_id' => $inscricao1, 'registrado_por' => $org]);
+        $duplicado = true;
+    } catch (PDOException) {
+        $duplicado = false;
+    }
+    $assert(!$duplicado, 'O banco deveria impedir dois pagamentos vigentes na mesma inscrição.');
+    atualizarPagamentoInscricao($pdo, $org, $novoPagamento, 'estornar', $hoje);
+    $permissoes = array_map('intval', array_column($linhasDe($inscricao1), 'pode_registrar'));
+    $assert($permissoes === [0, 1], 'Só a linha mais recente deveria oferecer novo registro depois de dois estornos.');
+
+    // Evento cancelado pela organização: o estorno não tem prazo, mas mantém as demais exigências.
+    $pdo->prepare('UPDATE pagamentos_inscricoes SET data_pagamento = DATE_SUB(CURDATE(), INTERVAL 40 DAY) WHERE id = :id')
+        ->execute(['id' => $pagamentoPendente]);
+    $mudarStatus = $pdo->prepare('UPDATE eventos SET status = :status WHERE id = :id');
+    $mudarStatus->execute(['status' => 'encerrado', 'id' => $eventoPago]);
+    $esperarRejeicao(static fn () => atualizarPagamentoInscricao($pdo, $org, $pagamentoPendente, 'estornar', $hoje), 'prazo de 7 dias');
+    $mudarStatus->execute(['status' => 'cancelado', 'id' => $eventoPago]);
+    $esperarRejeicao(static fn () => atualizarPagamentoInscricao($pdo, $usuarios['intruso'], $pagamentoPendente, 'estornar', $hoje), 'permissão');
+    $esperarRejeicao(
+        static fn () => atualizarPagamentoInscricao($pdo, $org, $pagamentoPendente, 'estornar', date('Y-m-d', strtotime('-60 days'))),
+        'anterior à data do pagamento'
+    );
+    atualizarPagamentoInscricao($pdo, $org, $pagamentoPendente, 'estornar', $hoje);
+    $assert(resumoFinanceiroEvento($pdo, $eventoPago)['saldo_centavos'] === 0, 'O estorno do evento cancelado não foi descontado do saldo.');
+    $mudarStatus->execute(['status' => 'publicado', 'id' => $eventoPago]);
+
     // RN13: tipos de apoio.
     $parceiroId = salvarParceiro($pdo, $org, 'Parceiro de teste ' . $nonce, '', '');
     $esperarRejeicao(static fn () => salvarPatrocinio($pdo, $eventoPago, $org, $parceiroId, 'Apoio', '', 0, 'financeiro'), 'maior que zero');

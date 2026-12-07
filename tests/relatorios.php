@@ -87,6 +87,12 @@ try {
     $resumo = relatorioResumo($porEvento);
     $assert($resumo['confirmadas'] === 3 && $resumo['canceladas'] === 1 && $resumo['presentes'] === 2, 'O resumo consolidado está incorreto.');
 
+    // O histórico do participante ignora eventos cancelados.
+    $assert(count(historicoEventosParticipante($pdo, $participantes[1])) === 1, 'O evento concluído deveria aparecer no histórico.');
+    $pdo->prepare("UPDATE eventos SET status = 'cancelado' WHERE id = :id")->execute(['id' => $eventoA]);
+    $assert(historicoEventosParticipante($pdo, $participantes[1]) === [], 'Um evento cancelado não deveria contar como participação.');
+    $assert(historicoAtividadesParticipante($pdo, $participantes[1]) === [], 'Atividades de evento cancelado não deveriam aparecer no histórico.');
+
     echo "OK: {$assertions} verificações de relatórios por evento, atividade e período.\n";
 } finally {
     foreach ($eventos as $eventoId) {

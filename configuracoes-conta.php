@@ -135,7 +135,8 @@ $prefixo = applicationRootPrefix();
                     <?php renderRequiredFieldsNote(); ?>
                     <div class="campo">
                         <label for="nome">Nome completo <span class="campo-obrigatorio" aria-hidden="true">*</span></label>
-                        <input type="text" id="nome" name="nome" autocomplete="name" maxlength="150" value="<?= h($dadosConta['nome']) ?>" required>
+                        <input type="text" id="nome" name="nome" autocomplete="name" maxlength="150" value="<?= h($dadosConta['nome']) ?>" aria-describedby="nome-ajuda" required>
+                        <small id="nome-ajuda" class="ajuda">Este nome aparece nos certificados. Os já emitidos não mudam; para corrigir um deles, fale com a administração.</small>
                     </div>
                     <div class="campo">
                         <label for="email">E-mail <span class="campo-obrigatorio" aria-hidden="true">*</span></label>

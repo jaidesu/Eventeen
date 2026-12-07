@@ -58,13 +58,14 @@ function inscreverParticipante(PDO $pdo, int $usuarioId, int $eventoId): void
 const ANTECEDENCIA_CANCELAMENTO_HORAS = 24;
 
 /**
- * Condição SQL reutilizada na interface e na regra: evento ainda não iniciado,
+ * Condição SQL reutilizada na interface e na regra: evento ativo e ainda não iniciado,
  * com pelo menos 24 horas de antecedência e sem presença registrada.
  * Espera os aliases "i" (inscricoes) e "e" (eventos).
  */
 function condicaoCancelamentoPermitido(): string
 {
     return "i.status = 'ativa'
+        AND e.status NOT IN ('cancelado', 'encerrado')
         AND e.data_inicio > DATE_ADD(NOW(), INTERVAL " . ANTECEDENCIA_CANCELAMENTO_HORAS . " HOUR)
         AND NOT EXISTS (
             SELECT 1 FROM presencas_atividades pa

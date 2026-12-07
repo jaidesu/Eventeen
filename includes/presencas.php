@@ -2,6 +2,29 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../config.php';
 
+/** Antecedência, em minutos, com que a presença pode ser registrada antes do início da atividade. */
+const PRESENCA_ANTECEDENCIA_MINUTOS = 60;
+
+/**
+ * Motivo pelo qual a presença ainda não pode (ou não pode mais) ser registrada, ou null se estiver liberada.
+ * Usado na regra e na tela, para que as duas sigam o mesmo critério.
+ */
+function motivoPresencaIndisponivel(string $statusEvento, string $inicioAtividade): ?string
+{
+    if ($statusEvento === 'cancelado') {
+        return 'Este evento foi cancelado e não aceita novos registros de presença.';
+    }
+    if (!in_array($statusEvento, ['publicado', 'encerrado'], true)) {
+        return 'Publique o evento antes de registrar presenças.';
+    }
+    $liberacao = strtotime($inicioAtividade) - PRESENCA_ANTECEDENCIA_MINUTOS * 60;
+    if ($liberacao > time()) {
+        return 'A presença nesta atividade poderá ser registrada a partir de ' . date('d/m/Y \à\s H\hi', $liberacao) . '.';
+    }
+
+    return null;
+}
+
 function registrarPresencaAtividade(
     PDO $pdo,
     int $eventoId,
@@ -13,8 +36,9 @@ function registrarPresencaAtividade(
     $pdo->beginTransaction();
     try {
         $consulta = $pdo->prepare(
-            'SELECT a.id
+            'SELECT a.id, a.inicio, e.status AS evento_status
              FROM atividades a
+             JOIN eventos e ON e.id = a.evento_id
              WHERE a.id = :atividade_id AND a.evento_id = :evento_id
                AND ' . organizadorEscopoEventoSql('a.evento_id') . '
              FOR UPDATE'
@@ -24,8 +48,15 @@ function registrarPresencaAtividade(
             'evento_id' => $eventoId,
             'usuario_id' => $organizadorId,
         ]);
-        if (!$consulta->fetch()) {
+        $atividade = $consulta->fetch();
+        if (!$atividade) {
             throw new DomainException('Atividade não encontrada neste evento ou você não tem permissão para registrar presenças.');
+        }
+        if ($presente) {
+            $motivo = motivoPresencaIndisponivel((string) $atividade['evento_status'], (string) $atividade['inicio']);
+            if ($motivo !== null) {
+                throw new DomainException($motivo);
+            }
         }
 
         $consulta = $pdo->prepare(

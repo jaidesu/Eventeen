@@ -146,6 +146,26 @@ try {
     $assert(!codigoOrganizadorValido('codigo-errado'), 'Código errado deveria ser recusado.');
     $assert(!codigoOrganizadorValido(''), 'Código vazio deveria ser recusado.');
 
+    // Os códigos publicados no repositório não valem em produção.
+    foreach (CODIGOS_ORGANIZADOR_PUBLICOS as $publico) {
+        $assert(codigoOrganizadorVigente($publico, true) === '', 'Um código público não deveria valer em produção.');
+        $assert(codigoOrganizadorVigente($publico, false) === $publico, 'Em desenvolvimento, o código padrão deveria valer.');
+    }
+    $assert(codigoOrganizadorVigente(' Codigo-Proprio-9 ', true) === 'Codigo-Proprio-9', 'Um código próprio deveria valer em produção.');
+
+    // Códigos incorretos são limitados por IP, mesmo trocando o e-mail a cada tentativa.
+    if (codigoOrganizadorVigente($codigo, appEmProducao()) !== '') {
+        $ipCodigo = '192.0.2.' . random_int(1, 254);
+        $pdo->prepare("DELETE FROM tentativas_acesso WHERE tipo = 'organizador' AND ip = :ip")->execute(['ip' => $ipCodigo]);
+        $assert(erroCodigoOrganizador($pdo, $codigo, "codigo-{$nonce}@example.invalid", $ipCodigo) === null, 'O código correto deveria ser aceito.');
+        for ($i = 0; $i < CODIGO_ORGANIZADOR_FALHAS_POR_IP; $i++) {
+            $assert(str_contains((string) erroCodigoOrganizador($pdo, 'errado', "codigo{$i}-{$nonce}@example.invalid", $ipCodigo), 'inválido'), 'O código errado deveria ser recusado.');
+        }
+        $assert(str_contains((string) erroCodigoOrganizador($pdo, $codigo, "codigo-{$nonce}@example.invalid", $ipCodigo), 'Muitos códigos incorretos'), 'O excesso de códigos errados deveria bloquear o IP.');
+        $assert(erroCodigoOrganizador($pdo, $codigo, "codigo-{$nonce}@example.invalid", '198.51.100.255') === null, 'O bloqueio não deveria atingir outro IP.');
+        $assert(minutosBloqueioAcesso($pdo, 'login', $email, $ipCodigo) === 0, 'O bloqueio do código não deveria impedir o login.');
+    }
+
     // Fuso horário: PHP e banco precisam concordar sobre a hora atual.
     $diferenca = abs(strtotime((string) $pdo->query('SELECT NOW()')->fetchColumn()) - time());
     $assert($diferenca < 5, 'O banco e o PHP deveriam usar o mesmo fuso horário (diferença de ' . $diferenca . ' s).');

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../includes/gestao.php';
+require_once __DIR__ . '/../includes/eventos.php';
 require_once __DIR__ . '/../includes/financeiro.php';
 $usuario = requireRole('organizador');
 
@@ -195,6 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $novoStatus = in_array($statusAtual, ['cancelado', 'encerrado'], true)
                     ? $statusAtual
                     : $texto['status'];
+                validarRetornoARascunho($pdo, $eventoId, (string) $statusAtual, $novoStatus);
                 $atualizar = $pdo->prepare(
                     'UPDATE eventos SET
                         titulo = :titulo, descricao = :descricao, categoria = :categoria, local = :local,

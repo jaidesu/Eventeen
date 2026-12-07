@@ -30,9 +30,14 @@ $consulta = $pdo->prepare(
     "SELECT e.*, (e.data_inicio > NOW()) AS aceita_inscricao,
         (SELECT COUNT(*) FROM inscricoes i WHERE i.evento_id = e.id AND i.status = 'ativa') AS inscritos,
         (SELECT i.status FROM inscricoes i WHERE i.evento_id = e.id AND i.usuario_id = :usuario_id LIMIT 1) AS minha_inscricao
-     FROM eventos e WHERE e.id = :id AND e.status = 'publicado'"
+     FROM eventos e
+     WHERE e.id = :id
+       AND (e.status = 'publicado'
+            OR (e.status IN ('cancelado', 'encerrado')
+                AND EXISTS (SELECT 1 FROM inscricoes mi
+                            WHERE mi.evento_id = e.id AND mi.usuario_id = :inscrito_id AND mi.status = 'ativa')))"
 );
-$consulta->execute(['usuario_id' => (int) $usuario['id'], 'id' => $eventoId]);
+$consulta->execute(['usuario_id' => (int) $usuario['id'], 'inscrito_id' => (int) $usuario['id'], 'id' => $eventoId]);
 $evento = $consulta->fetch();
 if (!$evento) {
     encerrarComErro(404, 'Evento não encontrado.');
@@ -66,6 +71,11 @@ $programacao = $consulta->fetchAll();
         <?php appHeader($usuario); ?>
         <main class="app-content" id="conteudo">
             <?php renderNotice($mensagem, $erro); ?>
+            <?php if ($evento['status'] === 'cancelado'): ?>
+                <?php renderNotice('Este evento foi cancelado pela organização.', true); ?>
+            <?php elseif ($evento['status'] === 'encerrado'): ?>
+                <?php renderNotice('Este evento foi encerrado pela organização.'); ?>
+            <?php endif; ?>
             <section class="app-surface" aria-label="Detalhes do evento">
                 <div class="app-event-hero">
                     <div class="app-event-hero__badge" aria-hidden="true">✦</div>
@@ -78,7 +88,9 @@ $programacao = $consulta->fetchAll();
                 <div class="app-detail-list">
                     <div class="app-detail-item"><div class="app-detail-item__icon" aria-hidden="true">📅</div><div><strong>Data e horário</strong><?= h(formatPeriodo($evento['data_inicio'], $evento['data_fim'])) ?></div></div>
                     <div class="app-detail-item"><div class="app-detail-item__icon" aria-hidden="true">📍</div><div><strong>Local</strong><?= h($evento['local']) ?></div></div>
+                    <?php if ($evento['status'] === 'publicado'): ?>
                     <div class="app-detail-item"><div class="app-detail-item__icon" aria-hidden="true">🎟️</div><div><strong>Vagas</strong><?= $vagas === null ? 'Sem limite informado' : ($vagas > 0 ? (int) $vagas . ' disponíveis' : 'Vagas esgotadas') ?></div></div>
+                    <?php endif; ?>
                     <div class="app-detail-item"><div class="app-detail-item__icon" aria-hidden="true">💳</div><div><strong>Inscrição</strong><?= (float) $evento['valor_inscricao'] > 0 ? h(financeiroMoeda($evento['valor_inscricao'])) . ' · pagamento registrado pela organização' : 'Gratuita' ?></div></div>
                 </div>
                 <?php
@@ -88,7 +100,7 @@ $programacao = $consulta->fetchAll();
                 ?>
                 <div class="app-action-group">
                     <?php if ($evento['minha_inscricao'] === 'ativa'): ?>
-                        <a class="app-button app-button--secondary" href="minhas-inscricoes.php">✓ Você está inscrito · ver inscrição</a>
+                        <a class="app-button app-button--secondary" href="minhas-inscricoes.php"><?= $evento['status'] === 'publicado' ? '✓ Você está inscrito · ver inscrição' : 'Ver minhas inscrições' ?></a>
                     <?php elseif ((int) $evento['aceita_inscricao'] === 1 && ($vagas === null || $vagas > 0)): ?>
                         <form method="post" action="detalhes-evento.php?id=<?= (int) $evento['id'] ?>">
                             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">

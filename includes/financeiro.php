@@ -523,7 +523,7 @@ function financeiroDataValida(string $data, string $mensagem): DateTimeImmutable
 function financeiroInscricaoDoOrganizador(PDO $pdo, int $inscricaoId, int $organizadorId): array
 {
     $consulta = $pdo->prepare(
-        'SELECT i.id, i.status, i.evento_id, e.valor_inscricao
+        'SELECT i.id, i.status, i.evento_id, e.valor_inscricao, e.status AS evento_status
          FROM inscricoes i
          JOIN eventos e ON e.id = i.evento_id
          WHERE i.id = :inscricao_id
@@ -575,7 +575,10 @@ function registrarPagamentoInscricao(
         if ((float) $inscricao['valor_inscricao'] <= 0) {
             throw new DomainException('Este evento é gratuito e não recebe pagamentos de inscrição.');
         }
-        $consulta = $pdo->prepare('SELECT id FROM pagamentos_inscricoes WHERE inscricao_id = :inscricao_id');
+        // Um pagamento estornado fica no histórico e permite registrar outro.
+        $consulta = $pdo->prepare(
+            "SELECT id FROM pagamentos_inscricoes WHERE inscricao_id = :inscricao_id AND status <> 'estornado'"
+        );
         $consulta->execute(['inscricao_id' => $inscricaoId]);
         if ($consulta->fetchColumn() !== false) {
             throw new DomainException('Esta inscrição já possui um pagamento registrado.');
@@ -607,7 +610,8 @@ function registrarPagamentoInscricao(
 
 /**
  * Confirma um pagamento pendente ou estorna um pagamento confirmado.
- * O estorno deve ser registrado em até 7 dias após a data do pagamento.
+ * O estorno deve ser registrado em até 7 dias após a data do pagamento, exceto quando a
+ * organização cancelou o evento: nesse caso, não há prazo.
  */
 function atualizarPagamentoInscricao(PDO $pdo, int $organizadorId, int $pagamentoId, string $acao, string $data): void
 {
@@ -624,7 +628,7 @@ function atualizarPagamentoInscricao(PDO $pdo, int $organizadorId, int $pagament
         if ($inscricaoId === false) {
             throw new DomainException('Pagamento não encontrado.');
         }
-        financeiroInscricaoDoOrganizador($pdo, (int) $inscricaoId, $organizadorId);
+        $inscricao = financeiroInscricaoDoOrganizador($pdo, (int) $inscricaoId, $organizadorId);
 
         $consulta = $pdo->prepare(
             'SELECT status, data_pagamento FROM pagamentos_inscricoes WHERE id = :id FOR UPDATE'
@@ -647,7 +651,10 @@ function atualizarPagamentoInscricao(PDO $pdo, int $organizadorId, int $pagament
             if ($dataOperacao < $dataPagamento) {
                 throw new DomainException('A data do estorno não pode ser anterior à data do pagamento.');
             }
-            if ($dataOperacao > $dataPagamento->modify('+' . PRAZO_ESTORNO_DIAS . ' days')) {
+            if (
+                $inscricao['evento_status'] !== 'cancelado'
+                && $dataOperacao > $dataPagamento->modify('+' . PRAZO_ESTORNO_DIAS . ' days')
+            ) {
                 throw new DomainException('O prazo de ' . PRAZO_ESTORNO_DIAS . ' dias para estorno após o pagamento foi encerrado.');
             }
             $consulta = $pdo->prepare(
@@ -664,18 +671,28 @@ function atualizarPagamentoInscricao(PDO $pdo, int $organizadorId, int $pagament
     }
 }
 
+/**
+ * Inscrições do evento com seus pagamentos, do mais antigo ao mais recente. Uma inscrição com
+ * estorno pode ocupar mais de uma linha; pode_registrar marca a linha que aceita um novo pagamento.
+ */
 function listarPagamentosInscricoesEvento(PDO $pdo, int $eventoId): array
 {
     $consulta = $pdo->prepare(
         "SELECT i.id AS inscricao_id, i.status AS inscricao_status, u.nome, u.email,
                 pg.id AS pagamento_id, pg.valor, pg.forma_pagamento, pg.status AS pagamento_status,
-                pg.data_pagamento, pg.data_estorno
+                pg.data_pagamento, pg.data_estorno,
+                (i.status = 'ativa'
+                 AND NOT EXISTS (SELECT 1 FROM pagamentos_inscricoes vigente
+                                 WHERE vigente.inscricao_id = i.id AND vigente.status <> 'estornado')
+                 AND (pg.id IS NULL
+                      OR pg.id = (SELECT MAX(ultimo.id) FROM pagamentos_inscricoes ultimo WHERE ultimo.inscricao_id = i.id))
+                ) AS pode_registrar
          FROM inscricoes i
          JOIN usuarios u ON u.id = i.usuario_id
          LEFT JOIN pagamentos_inscricoes pg ON pg.inscricao_id = i.id
          WHERE i.evento_id = :evento_id
            AND (i.status = 'ativa' OR pg.id IS NOT NULL)
-         ORDER BY u.nome, i.id"
+         ORDER BY u.nome, i.id, pg.id"
     );
     $consulta->execute(['evento_id' => $eventoId]);
 

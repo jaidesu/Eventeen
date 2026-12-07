@@ -201,10 +201,24 @@ function encerrarSessao(): void
     }
 }
 
-/** Confere o código exigido no cadastro público de organizadores (vazio na configuração = cadastro desativado). */
+/** Códigos que aparecem no repositório público: servem no ambiente local, mas não protegem um servidor. */
+const CODIGOS_ORGANIZADOR_PUBLICOS = ['FTC_OUR_26', 'troque-este-codigo'];
+
+/**
+ * Código em vigor para o cadastro público de organizadores, ou '' quando esse cadastro está desativado:
+ * sem código configurado ou, em produção, com um dos códigos publicados no repositório.
+ */
+function codigoOrganizadorVigente(string $codigoConfigurado, bool $emProducao): string
+{
+    $codigo = trim($codigoConfigurado);
+
+    return $emProducao && in_array($codigo, CODIGOS_ORGANIZADOR_PUBLICOS, true) ? '' : $codigo;
+}
+
+/** Confere o código exigido no cadastro público de organizadores. */
 function codigoOrganizadorValido(string $codigoInformado): bool
 {
-    $codigoEsperado = trim((string) appConfig('codigo_organizador'));
+    $codigoEsperado = codigoOrganizadorVigente((string) appConfig('codigo_organizador'), appEmProducao());
 
     return $codigoEsperado !== '' && strlen($codigoInformado) <= 256 && hash_equals($codigoEsperado, trim($codigoInformado));
 }

@@ -1460,9 +1460,15 @@ select:focus-visible {
     overflow-wrap: anywhere;
 }
 
-.app-event-card__status--esgotado {
+.app-event-card__status--esgotado,
+.app-event-card__status--cancelado {
     background: #fdecee;
     color: var(--vermelho);
+}
+
+.app-event-card__status--encerrado {
+    background: #eef0f4;
+    color: #4d586c;
 }
 
 .app-event-card__status--inscrito {

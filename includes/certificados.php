@@ -5,15 +5,20 @@ require_once __DIR__ . '/../config.php';
 /**
  * Emite (ou reapresenta) o certificado de uma presença confirmada em atividade (RF17, RN09).
  * A operação é idempotente: no máximo um certificado por presença, com código único de validação.
+ * Os dados impressos são gravados na emissão e não mudam com edições posteriores da conta,
+ * da atividade ou do evento.
  */
 function emitirCertificadoAtividade(PDO $pdo, int $usuarioId, int $atividadeId): string
 {
     $pdo->beginTransaction();
     try {
         $consulta = $pdo->prepare(
-            "SELECT pa.atividade_id, pa.evento_id, a.inicio, a.fim
+            "SELECT pa.atividade_id, pa.evento_id, a.inicio, a.fim, a.titulo AS atividade_titulo, a.tipo AS atividade_tipo,
+                    e.titulo AS evento_titulo, e.local AS evento_local, e.status AS evento_status, u.nome AS participante_nome
              FROM presencas_atividades pa
              JOIN atividades a ON a.id = pa.atividade_id AND a.evento_id = pa.evento_id
+             JOIN eventos e ON e.id = pa.evento_id
+             JOIN usuarios u ON u.id = pa.usuario_id
              JOIN inscricoes i ON i.usuario_id = pa.usuario_id AND i.evento_id = pa.evento_id
              WHERE pa.usuario_id = :usuario_id AND pa.atividade_id = :atividade_id
                AND i.status = 'ativa'
@@ -23,9 +28,6 @@ function emitirCertificadoAtividade(PDO $pdo, int $usuarioId, int $atividadeId):
         $presenca = $consulta->fetch();
         if (!$presenca) {
             throw new DomainException('O certificado exige presença confirmada nesta atividade.');
-        }
-        if (strtotime((string) $presenca['fim']) > time()) {
-            throw new DomainException('O certificado fica disponível após o término da atividade.');
         }
 
         $consulta = $pdo->prepare(
@@ -37,12 +39,22 @@ function emitirCertificadoAtividade(PDO $pdo, int $usuarioId, int $atividadeId):
             $pdo->commit();
             return (string) $codigoExistente;
         }
+        if (!in_array($presenca['evento_status'], ['publicado', 'encerrado'], true)) {
+            throw new DomainException('Este evento foi cancelado ou não está publicado e não emite certificados.');
+        }
+        if (strtotime((string) $presenca['fim']) > time()) {
+            throw new DomainException('O certificado fica disponível após o término da atividade.');
+        }
 
         $minutos = max(1, (int) round((strtotime((string) $presenca['fim']) - strtotime((string) $presenca['inicio'])) / 60));
         $cargaHoraria = number_format($minutos / 60, 2, '.', '');
         $inserir = $pdo->prepare(
-            'INSERT INTO certificados (atividade_id, usuario_id, evento_id, codigo_validacao, carga_horaria)
-             VALUES (:atividade_id, :usuario_id, :evento_id, :codigo, :carga_horaria)'
+            'INSERT INTO certificados
+                (atividade_id, usuario_id, evento_id, codigo_validacao, carga_horaria, participante_nome,
+                 atividade_titulo, atividade_tipo, atividade_inicio, atividade_fim, evento_titulo, evento_local)
+             VALUES
+                (:atividade_id, :usuario_id, :evento_id, :codigo, :carga_horaria, :participante_nome,
+                 :atividade_titulo, :atividade_tipo, :atividade_inicio, :atividade_fim, :evento_titulo, :evento_local)'
         );
         for ($tentativa = 0; ; $tentativa++) {
             $codigo = strtoupper(bin2hex(random_bytes(8)));
@@ -53,6 +65,13 @@ function emitirCertificadoAtividade(PDO $pdo, int $usuarioId, int $atividadeId):
                     'evento_id' => (int) $presenca['evento_id'],
                     'codigo' => $codigo,
                     'carga_horaria' => $cargaHoraria,
+                    'participante_nome' => $presenca['participante_nome'],
+                    'atividade_titulo' => $presenca['atividade_titulo'],
+                    'atividade_tipo' => $presenca['atividade_tipo'],
+                    'atividade_inicio' => $presenca['inicio'],
+                    'atividade_fim' => $presenca['fim'],
+                    'evento_titulo' => $presenca['evento_titulo'],
+                    'evento_local' => $presenca['evento_local'],
                 ]);
                 break;
             } catch (PDOException $exception) {
@@ -124,13 +143,9 @@ function buscarCertificadoPorCodigo(PDO $pdo, string $codigo): ?array
     }
     $consulta = $pdo->prepare(
         'SELECT c.id, c.usuario_id, c.atividade_id, c.evento_id, c.codigo_validacao, c.carga_horaria, c.emitido_em,
-                u.nome AS participante_nome,
-                a.titulo AS atividade_titulo, a.tipo AS atividade_tipo, a.inicio, a.fim,
-                e.titulo AS evento_titulo, e.local AS evento_local
+                c.participante_nome, c.atividade_titulo, c.atividade_tipo,
+                c.atividade_inicio AS inicio, c.atividade_fim AS fim, c.evento_titulo, c.evento_local
          FROM certificados c
-         JOIN usuarios u ON u.id = c.usuario_id
-         JOIN atividades a ON a.id = c.atividade_id
-         JOIN eventos e ON e.id = c.evento_id
          WHERE c.codigo_validacao = :codigo'
     );
     $consulta->execute(['codigo' => $codigo]);
@@ -226,6 +241,29 @@ function pdfLinhaCentralizada(string $texto, float $y, float $tamanho, bool $neg
 }
 
 /**
+ * Maior tamanho de letra em que o nome cabe no certificado: em uma linha até 16 pt; abaixo disso, em até duas.
+ *
+ * @return array{0: list<string>, 1: float} linhas e tamanho da letra
+ */
+function pdfNomeCertificado(string $nome, float $larguraMaxima = 700.0): array
+{
+    for ($tamanho = 26.0; $tamanho >= 16.0; $tamanho--) {
+        if (pdfLarguraTexto($nome, $tamanho, true) <= $larguraMaxima) {
+            return [[$nome], $tamanho];
+        }
+    }
+    for ($tamanho = 18.0; $tamanho > 4.0; $tamanho--) {
+        $linhas = pdfQuebrarLinhas($nome, $tamanho, $larguraMaxima, true);
+        $larguras = array_map(static fn (string $linha): float => pdfLarguraTexto($linha, $tamanho, true), $linhas);
+        if (count($linhas) <= 2 && max($larguras) <= $larguraMaxima) {
+            return [$linhas, $tamanho];
+        }
+    }
+
+    return [[$nome], 4.0];
+}
+
+/**
  * Gera o PDF (A4 paisagem) do certificado a partir dos dados de buscarCertificadoPorCodigo().
  */
 function gerarPdfCertificado(array $certificado, string $urlValidacao): string
@@ -246,7 +284,10 @@ function gerarPdfCertificado(array $certificado, string $urlValidacao): string
     $conteudo .= pdfLinhaCentralizada('CERTIFICADO DE PARTICIPAÇÃO', 450, 30, true, $largura);
     $conteudo .= pdfLinhaCentralizada('Certificamos que', 400, 14, false, $largura);
     $conteudo .= "0.753 0.090 0.176 rg\n";
-    $conteudo .= pdfLinhaCentralizada((string) $certificado['participante_nome'], 362, 26, true, $largura);
+    [$linhasNome, $tamanhoNome] = pdfNomeCertificado((string) $certificado['participante_nome']);
+    foreach ($linhasNome as $indice => $linha) {
+        $conteudo .= pdfLinhaCentralizada($linha, count($linhasNome) === 1 ? 362 : 374 - $indice * 23, $tamanhoNome, true, $largura);
+    }
     $conteudo .= "0.15 0.15 0.15 rg\n";
 
     $paragrafo = sprintf(
@@ -260,9 +301,16 @@ function gerarPdfCertificado(array $certificado, string $urlValidacao): string
         formatarCargaHoraria((string) $certificado['carga_horaria'])
     );
     $y = 320.0;
-    foreach (pdfQuebrarLinhas($paragrafo, 14, 640) as $linha) {
-        $conteudo .= pdfLinhaCentralizada($linha, $y, 14, false, $largura);
-        $y -= 22;
+    // Títulos muito longos reduzem a letra, para o texto não avançar sobre a data e a assinatura.
+    $tamanhoTexto = 14.0;
+    do {
+        $linhasTexto = pdfQuebrarLinhas($paragrafo, $tamanhoTexto, 640);
+        $entrelinha = $tamanhoTexto + 8;
+        $cabe = count($linhasTexto) * $entrelinha <= 134;
+    } while (!$cabe && --$tamanhoTexto >= 8);
+    foreach ($linhasTexto as $linha) {
+        $conteudo .= pdfLinhaCentralizada($linha, $y, $tamanhoTexto, false, $largura);
+        $y -= $entrelinha;
     }
 
     $conteudo .= pdfLinhaCentralizada(

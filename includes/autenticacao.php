@@ -6,7 +6,8 @@ declare(strict_types=1);
  *
  * Limites (janela deslizante):
  * - login: 5 falhas por e-mail ou 20 por endereço IP em 15 minutos;
- * - recuperação de senha: 3 pedidos por e-mail ou 10 por IP em 60 minutos.
+ * - recuperação de senha: 3 pedidos por e-mail ou 10 por IP em 60 minutos;
+ * - código de organizador no cadastro: 10 códigos incorretos por IP em 15 minutos.
  */
 
 const LOGIN_FALHAS_POR_EMAIL = 5;
@@ -15,6 +16,8 @@ const LOGIN_JANELA_MINUTOS = 15;
 const RECUPERACAO_PEDIDOS_POR_EMAIL = 3;
 const RECUPERACAO_PEDIDOS_POR_IP = 10;
 const RECUPERACAO_JANELA_MINUTOS = 60;
+const CODIGO_ORGANIZADOR_FALHAS_POR_IP = 10;
+const CODIGO_ORGANIZADOR_JANELA_MINUTOS = 15;
 const REDEFINICAO_VALIDADE_MINUTOS = 60;
 
 function ipCliente(): string
@@ -30,9 +33,12 @@ function normalizarEmailAcesso(string $email): string
 /** Minutos que faltam para liberar novas tentativas (0 = liberado). */
 function minutosBloqueioAcesso(PDO $pdo, string $tipo, string $email, string $ip): int
 {
-    [$porEmail, $porIp, $janela] = $tipo === 'login'
-        ? [LOGIN_FALHAS_POR_EMAIL, LOGIN_FALHAS_POR_IP, LOGIN_JANELA_MINUTOS]
-        : [RECUPERACAO_PEDIDOS_POR_EMAIL, RECUPERACAO_PEDIDOS_POR_IP, RECUPERACAO_JANELA_MINUTOS];
+    [$porEmail, $porIp, $janela] = match ($tipo) {
+        'login' => [LOGIN_FALHAS_POR_EMAIL, LOGIN_FALHAS_POR_IP, LOGIN_JANELA_MINUTOS],
+        'recuperacao' => [RECUPERACAO_PEDIDOS_POR_EMAIL, RECUPERACAO_PEDIDOS_POR_IP, RECUPERACAO_JANELA_MINUTOS],
+        // O e-mail é de uma conta que ainda não existe e pode ser trocado à vontade: vale só o limite por IP.
+        'organizador' => [PHP_INT_MAX, CODIGO_ORGANIZADOR_FALHAS_POR_IP, CODIGO_ORGANIZADOR_JANELA_MINUTOS],
+    };
     $agora = time();
     $desde = date('Y-m-d H:i:s', $agora - $janela * 60);
     $maiorEspera = 0;
@@ -73,6 +79,24 @@ function limparTentativasAcesso(PDO $pdo, string $tipo, string $email): void
 {
     $pdo->prepare('DELETE FROM tentativas_acesso WHERE tipo = :tipo AND email = :email')
         ->execute(['tipo' => $tipo, 'email' => normalizarEmailAcesso($email)]);
+}
+
+/** Confere o código de organizador no cadastro. Devolve a mensagem de erro ou null se o código for aceito. */
+function erroCodigoOrganizador(PDO $pdo, string $codigo, string $email, string $ip): ?string
+{
+    if (codigoOrganizadorVigente((string) appConfig('codigo_organizador'), appEmProducao()) === '') {
+        return 'O cadastro de organizadores está desativado. Cadastre-se como participante e peça o acesso à administração do Eventeen.';
+    }
+    $espera = minutosBloqueioAcesso($pdo, 'organizador', $email, $ip);
+    if ($espera > 0) {
+        return sprintf('Muitos códigos incorretos. Aguarde %d %s e tente novamente.', $espera, $espera === 1 ? 'minuto' : 'minutos');
+    }
+    if (!codigoOrganizadorValido($codigo)) {
+        registrarTentativaAcesso($pdo, 'organizador', $email, $ip);
+        return 'O código de organizador é inválido.';
+    }
+
+    return null;
 }
 
 /**
